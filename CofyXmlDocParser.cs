@@ -58,7 +58,14 @@ public static class CofyXmlDocParser
         if (rows.Count == 0)
             return Array.Empty<IReadOnlyList<string>>();
 
-        var maxColumnIndex = GetMaxColumnIndex(rows[0], sheetName, true);
+        var maxColumnIndex = -1;
+        foreach (var row in rows)
+        {
+            var rowMaxColumnIndex = GetMaxColumnIndex(row, sheetName, false);
+            if (rowMaxColumnIndex > maxColumnIndex)
+                maxColumnIndex = rowMaxColumnIndex;
+        }
+
         if (maxColumnIndex < 0)
             return Array.Empty<IReadOnlyList<string>>();
 

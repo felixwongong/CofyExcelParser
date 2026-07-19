@@ -5,12 +5,25 @@ namespace CofyDev.Xml.Doc;
 
 public static class SheetTableConverter
 {
+    private const string ChildTableKey = "items";
+
     public static DataTable ToDataTable(ISheetTable table)
     {
         if (table == null)
             throw new ArgumentNullException(nameof(table));
 
         var rows = table.Rows;
+        if (rows.Count == 0)
+            return new DataTable();
+
+        if (IsSectionedLayout(rows))
+            return ToSectionedDataTable(rows);
+
+        return ToFlatDataTable(rows);
+    }
+
+    private static DataTable ToFlatDataTable(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
         if (rows.Count == 0)
             return new DataTable();
 
@@ -50,6 +63,99 @@ public static class SheetTableConverter
         }
 
         return data;
+    }
+
+    private static DataTable ToSectionedDataTable(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        var blankIndex = FindFirstBlankRowIndex(rows).Value;
+        var scalarRowCount = blankIndex;
+        if (scalarRowCount % 2 != 0)
+            throw new FormatException($"Sectioned sheet scalar block has {scalarRowCount} rows; expected an even number of key/value pairs.");
+
+        var dataRow = new DataRow();
+        for (var rowIndex = 0; rowIndex < scalarRowCount; rowIndex += 2)
+        {
+            var key = GetSingleNonEmptyCell(rows[rowIndex]);
+            var value = GetSingleNonEmptyCell(rows[rowIndex + 1]);
+            dataRow[key] = value;
+        }
+
+        var listRows = new List<IReadOnlyList<string>>();
+        for (var rowIndex = blankIndex + 1; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            if (row != null && !IsEmptyRow(row))
+                listRows.Add(row);
+        }
+
+        if (listRows.Count == 0)
+            throw new FormatException("Sectioned sheet must contain a list block after the blank separator row.");
+
+        dataRow[ChildTableKey] = ToFlatDataTable(listRows);
+
+        var dataTable = new DataTable();
+        dataTable.Add(dataRow);
+        return dataTable;
+    }
+
+    private static bool IsSectionedLayout(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        var blankIndex = FindFirstBlankRowIndex(rows);
+        if (!blankIndex.HasValue)
+            return false;
+
+        var scalarRowCount = blankIndex.Value;
+        if (scalarRowCount < 2)
+            return false;
+
+        for (var rowIndex = 0; rowIndex < scalarRowCount; rowIndex++)
+        {
+            if (CountNonEmptyCells(rows[rowIndex]) != 1)
+                return false;
+        }
+
+        for (var rowIndex = scalarRowCount + 1; rowIndex < rows.Count; rowIndex++)
+        {
+            if (!IsEmptyRow(rows[rowIndex]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int? FindFirstBlankRowIndex(IReadOnlyList<IReadOnlyList<string>> rows)
+    {
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            if (IsEmptyRow(rows[rowIndex]))
+                return rowIndex;
+        }
+
+        return null;
+    }
+
+    private static int CountNonEmptyCells(IReadOnlyList<string> row)
+    {
+        var count = 0;
+        for (var columnIndex = 0; columnIndex < row.Count; columnIndex++)
+        {
+            if (!string.IsNullOrWhiteSpace(row[columnIndex]))
+                count++;
+        }
+
+        return count;
+    }
+
+    private static string GetSingleNonEmptyCell(IReadOnlyList<string> row)
+    {
+        for (var columnIndex = 0; columnIndex < row.Count; columnIndex++)
+        {
+            var value = row[columnIndex];
+            if (!string.IsNullOrWhiteSpace(value))
+                return value.Trim();
+        }
+
+        return null;
     }
 
     private static IReadOnlyList<HeaderMapping> ParseHeaderMappings(IReadOnlyList<string> headerRow)
